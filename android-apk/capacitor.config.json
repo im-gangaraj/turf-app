@@ -1,0 +1,11 @@
+{
+  "appId": "in.edu.mce.turfbooking",
+  "appName": "MCE Turf Booking",
+  "webDir": "../web",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false
+  }
+}

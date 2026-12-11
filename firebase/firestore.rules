@@ -1,0 +1,106 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function adminDoc() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function isActiveAdmin() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && adminDoc().data.status == 'active';
+    }
+
+    function adminRole() {
+      return adminDoc().data.role;
+    }
+
+    function isPrincipal() {
+      return isActiveAdmin() && adminRole() == 'principal';
+    }
+
+    function isCoordinator() {
+      return isActiveAdmin() && adminRole() == 'coordinator';
+    }
+
+    function isAccounts() {
+      return isActiveAdmin() && adminRole() == 'accounts';
+    }
+
+    function isActiveStudent() {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/students/$(request.auth.uid))
+        && get(/databases/$(database)/documents/students/$(request.auth.uid)).data.status == 'active';
+    }
+
+    // 1. students: Verified MCE roster (no public self-registration)
+    match /students/{studentId} {
+      allow read: if isActiveAdmin() || (isSignedIn() && request.auth.uid == studentId);
+      allow create, update, delete: if isPrincipal();
+    }
+
+    // 2. slots: Readable by active students & admins; writable only by Principal or Coordinator
+    match /slots/{slotId} {
+      allow read: if isActiveStudent() || isActiveAdmin();
+      allow create: if isPrincipal() || (
+        isCoordinator()
+        && request.resource.data.fee_per_student == get(/databases/$(database)/documents/settings/global).data.fee_per_student
+      );
+      allow update: if isPrincipal() || (
+        isCoordinator()
+        && request.resource.data.fee_per_student == resource.data.fee_per_student
+      );
+      allow delete: if isPrincipal();
+    }
+
+    // 3. bookings: Students read own only; writes go through Cloud Functions for atomic locking
+    match /bookings/{bookingId} {
+      allow read: if isActiveAdmin() || (isActiveStudent() && resource.data.student_id == request.auth.uid);
+      allow create, delete: if false; // Enforced via atomic Cloud Function transaction
+      allow update: if isPrincipal()
+        || (isCoordinator() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['attendance_status']))
+        || (isAccounts() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['booking_status', 'refund_status']));
+    }
+
+    // 4. booking_members: Linked group participant register numbers
+    match /booking_members/{memberId} {
+      allow read: if isActiveAdmin() || (
+        isActiveStudent()
+        && get(/databases/$(database)/documents/bookings/$(resource.data.booking_id)).data.student_id == request.auth.uid
+      );
+      allow write: if false; // Written exclusively by backend Cloud Functions
+    }
+
+    // 5. payments: Only backend Cloud Functions can write or mark successful
+    match /payments/{paymentId} {
+      allow read: if isPrincipal() || isAccounts() || (
+        isActiveStudent()
+        && get(/databases/$(database)/documents/bookings/$(resource.data.booking_id)).data.student_id == request.auth.uid
+      );
+      allow write: if false; // Gateway signature verification & webhook only
+    }
+
+    // 6. admins: Managed strictly by Principal
+    match /admins/{adminId} {
+      allow read: if isActiveAdmin();
+      allow write: if isPrincipal();
+    }
+
+    // 7. settings: Readable by active students & admins; writable only by Principal
+    match /settings/{settingId} {
+      allow read: if isActiveStudent() || isActiveAdmin();
+      allow write: if isPrincipal();
+    }
+
+    // 8. audit_logs: Immutable administrative & payment trail
+    match /audit_logs/{logId} {
+      allow read: if isPrincipal() || isAccounts();
+      allow write: if false; // Written exclusively by Cloud Functions
+    }
+  }
+}

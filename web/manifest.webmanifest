@@ -1,0 +1,19 @@
+{
+  "name": "MCE Turf Booking - Mahendra College of Engineering",
+  "short_name": "MCE Turf",
+  "description": "Private student turf slot booking, verified UPI payment, and QR pass portal for Mahendra College of Engineering.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#062c22",
+  "theme_color": "#065f46",
+  "icons": [
+    {
+      "src": "./icons/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
